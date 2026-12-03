@@ -45,6 +45,22 @@ PROVIDER_PRESETS = {
     },
 }
 
+def _verifier_fin_claude(response) -> None:
+    """Lève si Claude a été coupé ou a refusé : ces cas arrivent sans exception.
+
+    Sur l'interface compatible OpenAI, une coupure par la limite de jetons ou
+    un refus renvoie une réponse normale ; le texte partiel ne doit pas être
+    pris pour une réponse complète.
+    """
+    metadata = getattr(response, "response_metadata", None) or {}
+    finish = metadata.get("finish_reason")
+    if finish != "stop":
+        raise RuntimeError(f"Réponse Claude incomplète (finish_reason={finish})")
+    extra = getattr(response, "additional_kwargs", None) or {}
+    if extra.get("refusal"):
+        raise RuntimeError("Refus du modèle Claude")
+
+
 class LLMClient:
     """Client pour le meta-prompting voix et le nettoyage TTS."""
     
@@ -57,6 +73,7 @@ class LLMClient:
     ):
         preset = PROVIDER_PRESETS.get(provider, PROVIDER_PRESETS["Albert Large 120B"])
         model_name = model_override.strip() if model_override else preset["model"]
+        self.is_claude = provider == "Anthropic (Claude)"
         self.llm = ChatOpenAI(
             model=model_name,
             base_url=preset["base_url"],
@@ -75,6 +92,8 @@ class LLMClient:
         for attempt in range(max_retries + 1):
             try:
                 response = self.llm.invoke(messages)
+                if self.is_claude:
+                    _verifier_fin_claude(response)
                 return response.content.strip()
             except Exception as e:
                 error_str = str(e)
