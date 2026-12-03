@@ -50,3 +50,37 @@ class TestFinDeGenerationClaude:
     def test_autres_fournisseurs_inchanges(self):
         client = _client("Albert Large 120B", _reponse("texte", "length"))
         assert client.ask("s", "u") == "texte"
+
+
+class TestTemperatureClaude:
+    """Claude 4.7 et suivants renvoient une 400 pour toute temperature < 1
+    sur l'interface compatible OpenAI : la route Claude ne l'envoie pas."""
+
+    def _kwargs_constructeur(self, provider, model_override=""):
+        with patch("core.llm_client.ChatOpenAI") as mock_chat_cls:
+            LLMClient(
+                provider=provider,
+                api_key="test-key",
+                temperature=0.7,
+                model_override=model_override,
+            )
+        return mock_chat_cls.call_args.kwargs
+
+    def test_route_claude_sans_temperature(self):
+        kwargs = self._kwargs_constructeur("Anthropic (Claude)", "claude-sonnet-5-5")
+        assert kwargs["temperature"] is None
+
+    def test_autres_fournisseurs_gardent_la_temperature(self):
+        kwargs = self._kwargs_constructeur("Albert Large 120B")
+        assert kwargs["temperature"] == 0.7
+
+    def test_requete_claude_reelle_sans_champ_temperature(self):
+        """Contrôle sur le vrai ChatOpenAI, sans réseau : le champ est omis."""
+        client = LLMClient(
+            provider="Anthropic (Claude)",
+            api_key="test-key",
+            temperature=0.7,
+            model_override="claude-sonnet-5-5",
+        )
+        payload = client.llm._get_request_payload([("human", "u")])
+        assert "temperature" not in payload

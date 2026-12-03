@@ -78,7 +78,9 @@ class LLMClient:
             model=model_name,
             base_url=preset["base_url"],
             api_key=api_key,
-            temperature=temperature,
+            # Claude 4.7 et suivants (Sonnet 5.x compris) renvoient une 400 pour
+            # toute temperature inférieure à 1 sur l'interface compatible OpenAI
+            temperature=None if self.is_claude else temperature,
             timeout=60
         )
 
